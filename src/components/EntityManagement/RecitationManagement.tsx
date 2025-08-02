@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Plus, Search } from "lucide-react";
-import { Recitation, Course } from "../../types";
+import { Recitation, Course, Lesson, Student } from "../../types";
 import { apiService } from "../../services/api";
 import { Button } from "../UI/Button";
 import { Input } from "../UI/Input";
@@ -35,7 +35,7 @@ export const RecitationManagement: React.FC = () => {
   const [courseStudents, setCourseStudents] = useState<Student[]>([]);
   const [courseLessons, setCourseLessons] = useState<Lesson[]>([]);
   const [selectedCourse, setSelectedCourse] = useState<number | null>(null);
-  const [selectedCourseTitle, setSelectedCourseTitle] = useState<string>("");
+  const [selectedCourseName, setSelectedCourseName] = useState<string>("");
   const [courseRecitations, setCourseRecitations] = useState<RecitationResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
@@ -79,7 +79,6 @@ export const RecitationManagement: React.FC = () => {
     try {
       const data: RecitationResponse = await apiService.getRecitationsByCourse(courseId);
       setCourseRecitations(data);
-      setSelectedCourseTitle(data.course_title);
 
       const flatRecitations: Recitation[] = [];
       data.recitations_by_lesson.forEach(lesson => {
@@ -104,18 +103,7 @@ export const RecitationManagement: React.FC = () => {
       setRecitations(flatRecitations);
     } catch (error) {
       console.error("Failed to fetch recitations by course:", error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const fetchAllRecitations = async () => {
-    setLoading(true);
-    try {
-      const response = await apiService.getAll("recitation");
-      setRecitations(response.student_recitation || []);
-    } catch (error) {
-      console.error("Failed to fetch recitations:", error);
+      setRecitations([]);
     } finally {
       setLoading(false);
     }
@@ -123,22 +111,25 @@ export const RecitationManagement: React.FC = () => {
 
   useEffect(() => {
     fetchTahfeezCourses();
-    fetchAllRecitations();
   }, []);
 
   const handleCourseChange = async (e: React.ChangeEvent<HTMLSelectElement>) => {
     const courseId = parseInt(e.target.value);
     if (!courseId) {
       setSelectedCourse(null);
-      setSelectedCourseTitle("");
+      setSelectedCourseName("");
       setCourseRecitations(null);
       setCourseStudents([]);
       setCourseLessons([]);
-      fetchAllRecitations();
+      setRecitations([]);
       return;
     }
 
     setSelectedCourse(courseId);
+    
+    // Find and set course name
+    const selectedCourseData = tahfeezCourses.find(course => course.id === courseId);
+    setSelectedCourseName(selectedCourseData?.title || "");
     
     // Fetch course-specific data
     await Promise.all([
@@ -148,19 +139,37 @@ export const RecitationManagement: React.FC = () => {
     ]);
   };
 
-  const handleSave = async (recitationData: Recitation) => {
+  const handleSave = async (recitationData: any) => {
     try {
       setValidationErrors({});
+      
       if (editingRecitation?.id) {
+        // Update existing recitation
         await apiService.update("recitation", editingRecitation.id, recitationData);
       } else {
-        await apiService.create("recitation", recitationData);
+        // Create new recitation(s)
+        if (!selectedCourse || !recitationData.lesson_id) {
+          throw new Error("Course and lesson must be selected");
+        }
+
+        // Transform data for backend
+        const requestData = {
+          recitations: recitationData.students.map((studentId: number) => ({
+            student_id: studentId,
+            recitation_per_page: recitationData.recitation_per_page || [],
+            recitation_evaluation: recitationData.recitation_evaluation || null,
+            current_juz: recitationData.current_juz ? `Juz ${recitationData.current_juz}` : null,
+            current_juz_page: recitationData.current_juz_page?.toString() || null,
+            recitation_notes: recitationData.recitation_notes || null,
+            homework: recitationData.homework || []
+          }))
+        };
+
+        await apiService.createRecitation(selectedCourse, recitationData.lesson_id, requestData);
       }
 
       if (selectedCourse) {
         await fetchRecitationsByCourse(selectedCourse);
-      } else {
-        await fetchAllRecitations();
       }
 
       setIsModalOpen(false);
@@ -179,8 +188,6 @@ export const RecitationManagement: React.FC = () => {
         await apiService.delete("recitation", recitation.id!);
         if (selectedCourse) {
           await fetchRecitationsByCourse(selectedCourse);
-        } else {
-          await fetchAllRecitations();
         }
       } catch (error) {
         console.error("Failed to delete recitation:", error);
@@ -291,24 +298,68 @@ export const RecitationManagement: React.FC = () => {
             </div>
           )}
         </div>
-        <Button onClick={() => setIsModalOpen(true)}>
+        <Button 
+          onClick={() => setIsModalOpen(true)}
+          disabled={!selectedCourse}
+        >
           <Plus size={16} className="mr-2" />
           Add Recitation
         </Button>
       </div>
 
-      <div className="overflow-x-auto">
-        <Table
-          data={filteredRecitations}
-          columns={columns}
-          isLoading={loading}
-          onEdit={(recitation) => {
-            setEditingRecitation(recitation);
-            setIsModalOpen(true);
-          }}
-          onDelete={handleDelete}
-        />
-      </div>
+      {/* Course Info Display */}
+      {selectedCourse && selectedCourseName && (
+        <div className="bg-gradient-to-r from-green-50 to-blue-50 rounded-lg p-4 border border-green-200">
+          <h3 className="text-lg font-semibold text-gray-800 mb-2">
+            Selected Course: {selectedCourseName}
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+            <div>
+              <span className="font-medium text-gray-600">Students Enrolled:</span>
+              <p className="text-gray-800">{courseStudents.length}</p>
+            </div>
+            <div>
+              <span className="font-medium text-gray-600">Available Lessons:</span>
+              <p className="text-gray-800">{courseLessons.length}</p>
+            </div>
+            <div>
+              <span className="font-medium text-gray-600">Recitation Records:</span>
+              <p className="text-gray-800">{filteredRecitations.length}</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Show message when no course is selected */}
+      {!selectedCourse && (
+        <div className="text-center py-12">
+          <div className="mx-auto h-12 w-12 text-gray-400 mb-4">
+            📚
+          </div>
+          <h3 className="text-lg font-medium text-gray-900 mb-2">
+            Select a Tahfeez Course
+          </h3>
+          <p className="text-gray-500">
+            Choose a Tahfeez course from the dropdown above to view and manage recitation records.
+          </p>
+        </div>
+      )}
+
+      {/* Table - only show when course is selected */}
+      {selectedCourse && (
+        <div className="overflow-x-auto">
+          <Table
+            data={filteredRecitations}
+            columns={columns}
+            loading={loading}
+            onEdit={(recitation) => {
+              setEditingRecitation(recitation);
+              setIsModalOpen(true);
+            }}
+            onDelete={handleDelete}
+          />
+        </div>
+      )}
 
       <Modal
         isOpen={isModalOpen}
@@ -318,12 +369,14 @@ export const RecitationManagement: React.FC = () => {
           setValidationErrors({});
         }}
         title={editingRecitation ? "Edit Recitation" : "Add Recitation"}
+        size="xl"
       >
         <RecitationForm
           recitation={editingRecitation}
           courseStudents={courseStudents}
           courseLessons={courseLessons}
           selectedCourse={selectedCourse}
+          selectedCourseName={selectedCourseName}
           onSave={handleSave}
           onCancel={() => {
             setIsModalOpen(false);

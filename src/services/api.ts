@@ -164,6 +164,21 @@ async getRecitationsByCourse(courseId: number) {
       throw error;
     }
   }
+
+  async createRecitation(courseId: number, lessonId: number, data: any) {
+    try {
+      const config = this.getAxiosConfig(data);
+      const response = await axios.post(
+        `${this.baseURL}/recitation/store/${courseId}/${lessonId}`,
+        data,
+        config
+      );
+      return response.data;
+    } catch (error) {
+      console.error(`❌ Failed to create recitation for course ${courseId}, lesson ${lessonId}:`, error);
+      throw error;
+    }
+  }
 }
 
 export const apiService = new ApiService();

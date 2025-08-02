@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Recitation, Course, Lesson, Student } from '../../types';
-import { apiService } from '../../services/api';
+import { Recitation, Lesson, Student } from '../../types';
 import { Button } from '../UI/Button';
 import { Input } from '../UI/Input';
 import { Select } from '../UI/Select';
@@ -10,8 +9,9 @@ interface RecitationFormProps {
   recitation?: Recitation | null;
   courseStudents?: Student[];
   courseLessons?: Lesson[];
-  initialSelectedCourseId?: number | null;
-  onSave: (data: Recitation) => void;
+  selectedCourse?: number | null;
+  selectedCourseName?: string;
+  onSave: (data: any) => void;
   onCancel: () => void;
   validationErrors?: Record<string, string[]>;
 }
@@ -20,32 +20,37 @@ export const RecitationForm: React.FC<RecitationFormProps> = ({
   recitation,
   courseStudents = [],
   courseLessons = [],
-  initialSelectedCourseId,
+  selectedCourse,
+  selectedCourseName = "",
   onSave,
   onCancel,
   validationErrors = {},
 }) => {
-  const [formData, setFormData] = useState<Recitation>({
-    student_id: 0,
-    course_id: 0,
+  const [formData, setFormData] = useState({
     lesson_id: 0,
-    recitation_per_page: [],
+    students: [] as number[], // For multiple student selection in create mode
+    student_id: 0, // For single student in edit mode
+    recitation_per_page: [] as number[],
     recitation_evaluation: '',
     current_juz: 1,
     current_juz_page: 1,
     recitation_notes: '',
-    homework: [],
+    homework: [] as number[],
   });
 
-  const [courses, setCourses] = useState<Course[]>([]);
   const [loading, setLoading] = useState(false);
   const [isEditMode, setIsEditMode] = useState(false);
 
   useEffect(() => {
     if (recitation) {
       setFormData({
-        ...recitation,
+        lesson_id: recitation.lesson_id || 0,
+        students: [],
+        student_id: recitation.student_id || 0,
         recitation_per_page: recitation.recitation_per_page || [],
+        recitation_evaluation: recitation.recitation_evaluation || '',
+        current_juz: recitation.current_juz || 1,
+        current_juz_page: recitation.current_juz_page || 1,
         recitation_notes: recitation.recitation_notes || '',
         homework: recitation.homework || [],
       });
@@ -53,9 +58,9 @@ export const RecitationForm: React.FC<RecitationFormProps> = ({
     } else {
       setIsEditMode(false);
       setFormData({
-        student_id: 0,
-        course_id: initialSelectedCourseId || 0,
         lesson_id: 0,
+        students: [],
+        student_id: 0,
         recitation_per_page: [],
         recitation_evaluation: '',
         current_juz: 1,
@@ -64,21 +69,9 @@ export const RecitationForm: React.FC<RecitationFormProps> = ({
         homework: [],
       });
     }
-    fetchCourses();
   }, [recitation]);
 
-  const fetchCourses = async () => {
-    try {
-      const coursesResponse = await Promise.all([
-        apiService.getAll('courses'),
-      ]);
-      setCourses(coursesResponse[0].courses || coursesResponse[0].data || []);
-    } catch (error) {
-      console.error('Failed to fetch courses:', error);
-    }
-  };
-
-  const handleChange = (field: keyof Recitation, value: any) => {
+  const handleChange = (field: string, value: any) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
   };
 
@@ -92,14 +85,9 @@ export const RecitationForm: React.FC<RecitationFormProps> = ({
     }
   };
 
-  const courseOptions = courses.map((course) => ({
-    value: course.id!,
-    label: course.title,
-  }));
-
   const lessonOptions = courseLessons.map((lesson) => ({
     value: lesson.id!,
-    label: lesson.lesson_title,
+    label: `${lesson.lesson_title} - ${lesson.lesson_date}`,
   }));
 
   const studentOptions = courseStudents.map((student) => ({
@@ -126,7 +114,6 @@ export const RecitationForm: React.FC<RecitationFormProps> = ({
   }));
 
   const selectedStudent = courseStudents.find(s => s.id === formData.student_id);
-  const selectedCourse = courses.find(c => c.id === formData.course_id);
 
   return (
     <div className="bg-white rounded-xl shadow-sm border border-gray-100">
@@ -135,71 +122,65 @@ export const RecitationForm: React.FC<RecitationFormProps> = ({
           {isEditMode ? 'Edit Recitation Record' : 'Add New Recitation'}
         </h3>
         <p className="text-sm text-gray-600 mt-1">
-          {isEditMode ? 'Update the recitation details below' : 'Fill in the details to create a new recitation record'}
+          {isEditMode ? 'Update the recitation details below' : 'Fill in the details to create new recitation records'}
         </p>
       </div>
 
       <form onSubmit={handleSubmit} className="p-8 space-y-8">
-        {/* Student and Course Selection */}
+        {/* Course Information - Fixed Display */}
         <div className="space-y-6">
           <h4 className="text-lg font-medium text-gray-900 border-b border-gray-200 pb-2">
-            Student & Course Information
+            Course Information
           </h4>
           
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {isEditMode ? (
-              <>
-                <div className="space-y-2">
-                  <label className="block text-sm font-medium text-gray-700">Student</label>
-                  <div className="p-4 border border-gray-200 rounded-lg bg-gray-50">
-                    <div className="flex items-center space-x-3">
-                      {selectedStudent?.student_img && (
-                        <img
-                          src={selectedStudent.student_img}
-                          alt={selectedStudent.name}
-                          className="w-10 h-10 rounded-full object-cover"
-                        />
-                      )}
-                      <div>
-                        <p className="font-medium text-gray-900">{selectedStudent?.name || "N/A"}</p>
-                        <p className="text-sm text-gray-500">{selectedStudent?.email}</p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="block text-sm font-medium text-gray-700">Course</label>
-                  <div className="p-4 border border-gray-200 rounded-lg bg-gray-50">
-                    <div>
-                      <p className="font-medium text-gray-900">{selectedCourse?.title || "N/A"}</p>
-                      <p className="text-sm text-gray-500">{selectedCourse?.type}</p>
-                    </div>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <>
-                <Select
-                  label="Course"
-                  value={formData.course_id}
-                  onChange={(e) => handleChange('course_id', parseInt(e.target.value))}
-                  options={courseOptions}
-                  error={validationErrors.course_id?.[0]}
-                  disabled={!!initialSelectedCourseId}
-                  required
-                />
-                <Select
-                  label="Student"
-                  value={formData.student_id}
-                  onChange={(e) => handleChange('student_id', parseInt(e.target.value))}
-                  options={studentOptions}
-                  error={validationErrors.student_id?.[0]}
-                  required
-                />
-              </>
-            )}
+          <div className="bg-green-50 border border-green-200 rounded-lg p-4">
+            <div className="flex items-center space-x-3">
+              <div className="w-10 h-10 bg-green-100 rounded-full flex items-center justify-center">
+                <span className="text-green-600 font-semibold">📚</span>
+              </div>
+              <div>
+                <p className="font-semibold text-gray-900">{selectedCourseName}</p>
+                <p className="text-sm text-gray-600">Tahfeez Course</p>
+              </div>
+            </div>
           </div>
+        </div>
+
+        {/* Student Selection */}
+        <div className="space-y-6">
+          <h4 className="text-lg font-medium text-gray-900 border-b border-gray-200 pb-2">
+            Student Selection
+          </h4>
+          
+          {isEditMode ? (
+            <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
+              <div className="flex items-center space-x-3">
+                {selectedStudent?.student_img && (
+                  <img
+                    src={selectedStudent.student_img}
+                    alt={selectedStudent.name}
+                    className="w-10 h-10 rounded-full object-cover"
+                  />
+                )}
+                <div>
+                  <p className="font-medium text-gray-900">{selectedStudent?.name || "N/A"}</p>
+                  <p className="text-sm text-gray-500">{selectedStudent?.email}</p>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <MultiSelect
+              label="Select Students"
+              options={studentOptions}
+              value={formData.students.map(id => id.toString())}
+              onChange={(selected) => {
+                const studentIds = selected.map(id => parseInt(id));
+                handleChange('students', studentIds);
+              }}
+              placeholder="Choose students for this recitation session"
+              error={validationErrors.students?.[0]}
+            />
+          )}
         </div>
 
         {/* Lesson Selection */}
@@ -231,9 +212,8 @@ export const RecitationForm: React.FC<RecitationFormProps> = ({
               min="1"
               max="30"
               value={formData.current_juz}
-              onChange={(e) => handleChange('current_juz', parseInt(e.target.value))}
+              onChange={(e) => handleChange('current_juz', parseInt(e.target.value) || 1)}
               error={validationErrors.current_juz?.[0]}
-              required
             />
 
             <Input
@@ -242,9 +222,8 @@ export const RecitationForm: React.FC<RecitationFormProps> = ({
               min="1"
               max="20"
               value={formData.current_juz_page}
-              onChange={(e) => handleChange('current_juz_page', parseInt(e.target.value))}
+              onChange={(e) => handleChange('current_juz_page', parseInt(e.target.value) || 1)}
               error={validationErrors.current_juz_page?.[0]}
-              required
             />
           </div>
 
@@ -263,7 +242,7 @@ export const RecitationForm: React.FC<RecitationFormProps> = ({
             <MultiSelect
               label="Homework"
               options={homeworkOptions}
-              value={(formData.homework || []).map((h) => h.toString())}
+              value={formData.homework.map((h) => h.toString())}
               onChange={(selected) => {
                 const homework = selected.map((h) => parseInt(h));
                 handleChange('homework', homework);
@@ -285,7 +264,6 @@ export const RecitationForm: React.FC<RecitationFormProps> = ({
             onChange={(e) => handleChange('recitation_evaluation', e.target.value)}
             options={evaluationOptions}
             error={validationErrors.recitation_evaluation?.[0]}
-            required
           />
 
           <div className="space-y-2">
@@ -293,7 +271,7 @@ export const RecitationForm: React.FC<RecitationFormProps> = ({
               Recitation Notes
             </label>
             <textarea
-              value={formData.recitation_notes || ''}
+              value={formData.recitation_notes}
               onChange={(e) => handleChange('recitation_notes', e.target.value)}
               rows={4}
               className="w-full px-4 py-3 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-[#0e4d3c] focus:border-transparent transition-all duration-200 resize-none"
@@ -311,7 +289,7 @@ export const RecitationForm: React.FC<RecitationFormProps> = ({
             Cancel
           </Button>
           <Button type="submit" loading={loading} size="lg">
-            {isEditMode ? 'Update Recitation' : 'Create Recitation'}
+            {isEditMode ? 'Update Recitation' : 'Create Recitations'}
           </Button>
         </div>
       </form>
